@@ -137,7 +137,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeMembers()});
 const statusText={progress:'กำลังทำ',wait:'รอดำเนินการ',done:'เสร็จแล้ว'};
 const opposite={top:'bottom',bottom:'top',left:'right',right:'left'};
 const width=245,height=145;
-function save(){try{if(!activeStorageKey)return false;let previous=localStorage.getItem(activeStorageKey);if(previous)localStorage.setItem(activeStorageKey+'-backup',previous);projectDocument={...projectDocument,schemaVersion,cards,connections,members,updatedAt:new Date().toISOString()};localStorage.setItem(activeStorageKey,JSON.stringify(projectDocument));return true}catch{showToast('บันทึกไม่สำเร็จ กรุณาสำรองข้อมูลก่อนปิดหน้า');return false}}
+function save(){try{if(!activeStorageKey)return false;let previous=localStorage.getItem(activeStorageKey);if(previous)localStorage.setItem(activeStorageKey+'-backup',previous);projectDocument={...projectDocument,schemaVersion,cards,connections,members,updatedAt:new Date().toISOString()};localStorage.setItem(activeStorageKey,JSON.stringify(projectDocument));window.ProjectMapRemote?.schedule();return true}catch{showToast('บันทึกไม่สำเร็จ กรุณาสำรองข้อมูลก่อนปิดหน้า');return false}}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function showToast(s){let el=document.getElementById('toast');el.textContent=s;el.style.display='block';clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>el.style.display='none',2800)}
 function applyPan(){world.style.transform=`translate(${pan.x}px,${pan.y}px)`}
@@ -179,7 +179,7 @@ function applyShortcut(editor){let line=currentLine(editor);if(!line||line.class
 function isIsoDate(value){return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)}
 function formatCost(value){let n=Number(value);return Number.isFinite(n)&&n>=0?n:0}
 function renderComments(card){let list=document.getElementById('commentList');if(!list)return;let comments=card.comments||[];document.getElementById('commentCount').textContent=`(${comments.length})`;list.innerHTML=comments.length?comments.map(comment=>`<article class="comment"><div class="comment-meta"><strong>${esc(comment.authorName||'สมาชิก')}</strong><time datetime="${esc(comment.createdAt||'')}">${comment.createdAt?esc(new Date(comment.createdAt).toLocaleString('th-TH')):''}</time></div><p>${esc(comment.text)}</p></article>`).join(''):'<p class="no-comments">ยังไม่มีความคิดเห็น</p>'}
-function postComment(card){showToast('ต้องเชื่อม Supabase และเข้าสู่ระบบก่อนแสดงความคิดเห็น')}
+function postComment(card){window.ProjectMapRemote?.postComment(card)}
 function openDetail(id){
  selected=id;let c=cards.find(v=>v.id===id);if(!c)return;closeMenu();
  fields.innerHTML=`
@@ -189,7 +189,7 @@ function openDetail(id){
  <div class="field"><label>ผู้รับผิดชอบ</label><div class="assignee-picker" id="ownerInput"><div class="selected-assignees" id="selectedAssignees"></div><div class="assignee-options" id="assigneeOptions" hidden></div></div></div>
  <div class="field"><label for="dateInput">กำหนดเสร็จ</label><input id="dateInput" type="date" value="${isIsoDate(c.date)?esc(c.date):''}">${c.date&&!isIsoDate(c.date)?`<div class="legacy-date">ข้อมูลเดิม: ${esc(c.date)} · เลือกวันใหม่เพื่อเปลี่ยน</div>`:''}</div>
  <div class="cost-group"><div class="cost-title">ค่าใช้จ่าย <span>บาท</span></div><div class="cost-fields"><div class="field"><label for="budgetInput">งบประมาณ</label><input id="budgetInput" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(c.budget??'')}"></div><div class="field"><label for="actualInput">จ่ายจริง</label><input id="actualInput" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(c.actual??'')}"></div></div></div>
- <section class="comments-section" aria-label="ความคิดเห็น"><h3>ความคิดเห็น <span id="commentCount"></span></h3><div id="commentList"></div><div class="comment-compose"><p class="auth-pending">ความคิดเห็นใหม่ต้องใช้อีเมลของบัญชีที่ล็อกอิน · รอเชื่อม Supabase</p><textarea id="commentText" rows="3" maxlength="5000" placeholder="กรุณาล็อกอินก่อนแสดงความคิดเห็น" disabled></textarea><button type="button" class="outline" id="postComment" disabled>ส่งความคิดเห็น</button></div></section>
+ <section class="comments-section" aria-label="ความคิดเห็น"><h3>ความคิดเห็น <span id="commentCount"></span></h3><div id="commentList"></div><div class="comment-compose"><p class="auth-pending">ความคิดเห็นจะแสดงแก่สมาชิกโปรเจกต์</p><textarea id="commentText" rows="3" maxlength="5000" placeholder="เขียนความคิดเห็น"></textarea><button type="button" class="outline" id="postComment">ส่งความคิดเห็น</button></div></section>
  <div class="actions"><button class="outline" id="childBtn">＋ การ์ดที่เชื่อม</button><button class="danger" id="deleteBtn">ลบการ์ด</button><button class="primary" id="saveBtn">บันทึก</button></div><div class="modal-note">คลิกจุดเชื่อมรอบการ์ดเพื่อเชื่อมหรือตัดเส้น</div>`;
  const description=document.getElementById('descInput'),status=document.getElementById('statusInput');
 
@@ -252,9 +252,74 @@ document.getElementById('authSwitch').onclick=()=>setAuthMode(authMode==='login'
 authForm.onsubmit=async e=>{e.preventDefault();if(!authClient)return authNotice('โหลดระบบล็อกอินไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต',true);let button=document.getElementById('authSubmit');button.disabled=true;authNotice('กำลังดำเนินการ…');let email=document.getElementById('authEmail').value.trim(),password=document.getElementById('authPassword').value;try{let {data,error}=authMode==='signup'?await authClient.auth.signUp({email,password,options:{emailRedirectTo:location.protocol==='http:'||location.protocol==='https:'?location.origin+location.pathname:undefined}}):await authClient.auth.signInWithPassword({email,password});if(error)throw error;if(authMode==='signup'&&!data.session){authNotice('สมัครแล้ว กรุณาตรวจอีเมลเพื่อยืนยันบัญชี');setAuthMode('login');authNotice('สมัครแล้ว กรุณาตรวจอีเมลเพื่อยืนยันบัญชี')}else authNotice('เข้าสู่ระบบสำเร็จ')}catch(error){authNotice(error.message||'ไม่สามารถเข้าสู่ระบบได้',true)}finally{button.disabled=false}};
 function applyAuthUser(user){const signed=!!user;currentAuthUser=user;document.body.classList.add('auth-ready');document.body.classList.toggle('signed-in',signed);authScreen.hidden=signed;activeStorageKey=signed?storageKey+'-'+user.id:null;projectDocument=loadDocument();cards=projectDocument.cards;connections=projectDocument.connections;members=projectDocument.members;
 if(signed){const email=user.email||'',existing=members.find(m=>m.authUserId===user.id||m.email?.toLowerCase()===email.toLowerCase());if(existing){existing.authUserId=user.id;existing.email=email}else members.push({id:user.id,authUserId:user.id,name:email.split('@')[0]||'สมาชิก',email,active:true});save();document.getElementById('authUserEmail').textContent=email;document.getElementById('restoreOldBtn').hidden=cards.length>0||!findOldDocument();render();initialPan()}else{document.getElementById('authUserEmail').textContent='';document.getElementById('restoreOldBtn').hidden=true;closeDetail();closeMembers();render()}}
-function findOldDocument(){for(const key of [storageKey,...legacyKeys]){try{let raw=JSON.parse(localStorage.getItem(key)),doc=migrate(raw);if(doc?.cards.length)return doc}catch{}}return null}
+function findOldDocument(){for(const key of [activeStorageKey?activeStorageKey+'-pre-cloud':null,storageKey,...legacyKeys].filter(Boolean)){try{let raw=JSON.parse(localStorage.getItem(key)),doc=migrate(raw);if(doc?.cards.length)return doc}catch{}}return null}
 document.getElementById('restoreOldBtn').onclick=()=>{const old=findOldDocument();if(!old||!activeStorageKey||cards.length||!currentAuthUser)return;if(!confirm('นำการ์ดเดิมจากเบราว์เซอร์เครื่องนี้เข้าบัญชีที่กำลังล็อกอิน? ข้อมูลเดิมจะยังอยู่'))return;projectDocument=old;cards=old.cards;connections=old.connections;members=old.members;const email=currentAuthUser.email||'';if(!members.some(m=>m.authUserId===currentAuthUser.id||m.email?.toLowerCase()===email.toLowerCase()))members.push({id:currentAuthUser.id,authUserId:currentAuthUser.id,name:email.split('@')[0]||'สมาชิก',email,active:true});save();document.getElementById('restoreOldBtn').hidden=true;render();initialPan();showToast('นำการ์ดเดิมเข้าบัญชีนี้แล้ว')};
 document.getElementById('signOutBtn').onclick=async()=>{if(!authClient)return;const {error}=await authClient.auth.signOut();if(error)showToast('ออกจากระบบไม่สำเร็จ: '+error.message)};
-if(authClient){authClient.auth.onAuthStateChange((event,session)=>{if(event==='INITIAL_SESSION'||event==='SIGNED_IN'||event==='SIGNED_OUT'){applyAuthUser(session?.user||null)}})}else{document.body.classList.add('auth-ready');authScreen.hidden=false;authNotice('โหลดระบบล็อกอินไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต',true)}
+if(authClient){authClient.auth.onAuthStateChange((event,session)=>{if(event==='INITIAL_SESSION'||event==='SIGNED_IN'||event==='SIGNED_OUT'){applyAuthUser(session?.user||null);window.dispatchEvent(new CustomEvent('projectmap:auth',{detail:{user:session?.user||null}}))}})}else{document.body.classList.add('auth-ready');authScreen.hidden=false;authNotice('โหลดระบบล็อกอินไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ต',true)}
+</script>
+<script>
+// Network Diagram: collaborative storage. Local per-account snapshots remain a recovery copy.
+(()=>{
+const PROJECT_ID='1774fccf-c418-4336-8e5b-91794d0c9634';
+let ready=false,busy=false,revision=0,remoteCards=new Map(),remoteEdges=new Map(),remoteAssignments=new Map(),lastFetch=0;
+const clone=x=>JSON.parse(JSON.stringify(x));
+const uuid=()=>crypto.randomUUID();
+const numericId=id=>parseInt(id.replaceAll('-','').slice(0,13),16);
+const check=({data,error})=>{if(error)throw error;return data};
+const cardShape=c=>({id:c.dbId,project_id:PROJECT_ID,title:c.title||'',description:c.desc||'',status:c.status||'wait',due_date:c.date||null,budget:Number(c.budget)||0,actual:Number(c.actual)||0,x:Number(c.x)||0,y:Number(c.y)||0,extra:{legacy_comments:(c.comments||[]).filter(v=>!v.dbId)}});
+const edgeShape=e=>{let a=cards.find(c=>c.id===e.a),b=cards.find(c=>c.id===e.b);if(!a?.dbId||!b?.dbId)return null;let swap=a.dbId>b.dbId;return {id:e.dbId,project_id:PROJECT_ID,card_a:swap?b.dbId:a.dbId,card_b:swap?a.dbId:b.dbId,a_port:swap?e.bPort:e.aPort,b_port:swap?e.aPort:e.bPort,mode:e.mode==='manual'?'manual':'auto'}};
+const ownerShape=c=>(c.ownerIds||[]).filter(id=>members.some(m=>m.id===id)).sort();
+function schedule(){if(!ready||busy){revision++;return}revision++;clearTimeout(schedule.timer);schedule.timer=setTimeout(flush,550)}
+async function fetchRemote(){const [p,m,c,e,a,t,r]=await Promise.all([
+ authClient.from('projects').select('id,name').eq('id',PROJECT_ID).single(),
+ authClient.from('project_members').select('user_id,role').eq('project_id',PROJECT_ID),
+ authClient.from('cards').select('*').eq('project_id',PROJECT_ID),
+ authClient.from('card_connections').select('*').eq('project_id',PROJECT_ID),
+ authClient.from('card_assignees').select('*').eq('project_id',PROJECT_ID),
+ authClient.from('card_comments').select('*').eq('project_id',PROJECT_ID).order('created_at'),
+ authClient.from('profiles').select('id,email,display_name')
+ ]);return {project:check(p),membership:check(m),cardRows:check(c),edgeRows:check(e),assigneeRows:check(a),commentRows:check(t),profiles:check(r)}}
+function installRows(data){const {cardRows,edgeRows,assigneeRows,commentRows,membership,profiles}=data;
+ const ids=new Map(cardRows.map(c=>[c.id,numericId(c.id)]));
+ members=membership.map(m=>{let p=profiles.find(p=>p.id===m.user_id);return {id:m.user_id,authUserId:m.user_id,name:p?.display_name||p?.email?.split('@')[0]||'สมาชิก',email:p?.email||'',active:true}});
+ cards=cardRows.map(c=>({id:ids.get(c.id),dbId:c.id,title:c.title,desc:c.description,status:c.status,date:c.due_date||'',budget:Number(c.budget),actual:Number(c.actual),x:c.x,y:c.y,ownerIds:assigneeRows.filter(a=>a.card_id===c.id).map(a=>a.user_id),comments:[...(Array.isArray(c.extra?.legacy_comments)?c.extra.legacy_comments:[]),...commentRows.filter(t=>t.card_id===c.id).map(t=>({dbId:t.id,text:t.body,createdAt:t.created_at,authorId:t.author_id,authorName:profiles.find(p=>p.id===t.author_id)?.display_name||profiles.find(p=>p.id===t.author_id)?.email||'สมาชิก'}))]}));
+ connections=edgeRows.filter(e=>ids.has(e.card_a)&&ids.has(e.card_b)).map(e=>({id:e.id,dbId:e.id,a:ids.get(e.card_a),b:ids.get(e.card_b),aPort:e.a_port,bPort:e.b_port,mode:e.mode}));
+ remoteCards=new Map(cardRows.map(c=>[c.id,JSON.stringify({id:c.id,project_id:c.project_id,title:c.title,description:c.description,status:c.status,due_date:c.due_date,budget:Number(c.budget),actual:Number(c.actual),x:c.x,y:c.y,extra:{legacy_comments:Array.isArray(c.extra?.legacy_comments)?c.extra.legacy_comments:[]}})]));
+ remoteEdges=new Map(edgeRows.map(e=>[e.id,JSON.stringify({id:e.id,project_id:e.project_id,card_a:e.card_a,card_b:e.card_b,a_port:e.a_port,b_port:e.b_port,mode:e.mode})]));
+ remoteAssignments=new Map(cardRows.map(c=>[c.id,assigneeRows.filter(a=>a.card_id===c.id).map(a=>a.user_id).sort().join('|')]));
+ projectDocument={...projectDocument,cards,connections,members,projectId:PROJECT_ID};
+ const previousReady=ready;ready=false;save();ready=previousReady;render();renderMembers();
+}
+async function load(first=false){if(!authClient||!currentAuthUser)return;const currentUser=currentAuthUser.id;
+ try{let data=await fetchRemote();if(currentAuthUser?.id!==currentUser)return;
+  const localCards=first?clone(cards):[];
+  if(first&&data.cardRows.length===0&&localCards.length){
+   try{localStorage.setItem(activeStorageKey+'-pre-cloud',JSON.stringify(projectDocument))}catch{}
+   if(confirm('พบการ์ดที่บันทึกไว้ในเบราว์เซอร์ ต้องการนำขึ้นโปรเจกต์ Supabase เพื่อให้สมาชิกเห็นร่วมกันหรือไม่?')){
+    const localEdges=clone(connections);installRows(data);cards=localCards;connections=localEdges;ready=true;save();render();schedule();document.querySelector('.project small').textContent='กำลังนำการ์ดขึ้น Supabase';return;
+   }
+  }
+  installRows(data);ready=true;lastFetch=Date.now();document.getElementById('restoreOldBtn').hidden=cards.length>0||!findOldDocument();document.querySelector('.project small').textContent='ข้อมูลการ์ดบันทึกใน Supabase';
+ }catch(error){ready=false;showToast('อ่านข้อมูล Supabase ไม่สำเร็จ: '+(error.message||error))}
+}
+async function flush(){if(!ready||busy||!currentAuthUser)return;busy=true;clearTimeout(schedule.timer);schedule.timer=null;let before=revision,failed=false;
+ try{
+  // New UUIDs are assigned once, then retained in the local recovery copy.
+  for(const c of cards)if(!c.dbId)c.dbId=uuid();
+  for(const e of connections)if(!e.dbId)e.dbId=uuid();
+  let localCards=clone(cards),localEdges=clone(connections),currentIds=new Set(localCards.map(c=>c.dbId)),edgeIds=new Set(localEdges.map(e=>e.dbId));
+  for(const id of remoteEdges.keys())if(!edgeIds.has(id)){check(await authClient.from('card_connections').delete().eq('project_id',PROJECT_ID).eq('id',id));remoteEdges.delete(id)}
+  for(const id of remoteCards.keys())if(!currentIds.has(id)){check(await authClient.from('cards').delete().eq('project_id',PROJECT_ID).eq('id',id));remoteCards.delete(id);remoteAssignments.delete(id)}
+  for(const c of localCards){let row=cardShape(c),stored=remoteCards.get(c.dbId);if(!stored||JSON.stringify(row)!==stored){const {id,...update}=row;check(await (stored?authClient.from('cards').update(update).eq('id',id).eq('project_id',PROJECT_ID):authClient.from('cards').insert(row)));remoteCards.set(c.dbId,JSON.stringify(row))}}
+  for(const e of localEdges){let row=edgeShape(e);if(!row)continue;let stored=remoteEdges.get(e.dbId);if(!stored||JSON.stringify(row)!==stored){const {id,...update}=row;check(await (stored?authClient.from('card_connections').update(update).eq('id',id).eq('project_id',PROJECT_ID):authClient.from('card_connections').insert(row)));remoteEdges.set(e.dbId,JSON.stringify(row))}}
+  for(const c of localCards){let next=ownerShape(c),old=(remoteAssignments.get(c.dbId)||'').split('|').filter(Boolean);for(const user of old.filter(id=>!next.includes(id)))check(await authClient.from('card_assignees').delete().eq('card_id',c.dbId).eq('user_id',user));for(const user of next.filter(id=>!old.includes(id)))check(await authClient.from('card_assignees').insert({project_id:PROJECT_ID,card_id:c.dbId,user_id:user}));remoteAssignments.set(c.dbId,next.join('|'))}
+  const existing=cards;projectDocument={...projectDocument,cards:existing,connections,members,projectId:PROJECT_ID};const saved=ready;ready=false;save();ready=saved;document.querySelector('.project small').textContent='ข้อมูลการ์ดบันทึกใน Supabase';
+ }catch(error){failed=true;showToast('บันทึก Supabase ไม่สำเร็จ: '+(error.message||error));setTimeout(()=>{if(ready&&!busy)schedule()},3500)}finally{busy=false;if(!failed&&revision!==before&&schedule.timer===null)schedule()}
+}
+async function postComment(card){let text=document.getElementById('commentText')?.value.trim();if(!text||!ready||!currentAuthUser)return;if(!remoteCards.has(card.dbId)){showToast('รอให้การ์ดบันทึกก่อนแล้วลองส่งความคิดเห็นอีกครั้ง');return}try{check(await authClient.from('card_comments').insert({project_id:PROJECT_ID,card_id:card.dbId,author_id:currentAuthUser.id,body:text}));let data=await fetchRemote();installRows(data);showToast('ส่งความคิดเห็นแล้ว');let latest=cards.find(c=>c.dbId===card.dbId);if(latest)openDetail(latest.id)}catch(error){showToast('ส่งความคิดเห็นไม่สำเร็จ: '+(error.message||error))}}
+window.ProjectMapRemote={schedule,postComment,async onAuth(user){ready=false;busy=false;remoteCards.clear();remoteEdges.clear();remoteAssignments.clear();if(user){await load(true)}}};
+window.addEventListener('projectmap:auth',e=>window.ProjectMapRemote.onAuth(e.detail.user));
+setInterval(async()=>{if(!ready||busy||document.querySelector('.modal-backdrop.open')||Date.now()-lastFetch<7000)return;try{let data=await fetchRemote();if(revision&&schedule.timer)return;installRows(data);lastFetch=Date.now()}catch{}},8000);
+})();
 </script>
 </body></html>
